@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coverage Tracker</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
+      h1,h2,h3 { margin: 8px 0; }
+      table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+      th, td { border: 1px solid #334155; padding: 8px; text-align: left; }
+      th { background: #1e293b; }
+      tr:nth-child(even) { background: #111827; }
+      .pos { color: #22c55e; }
+      .neg { color: #ef4444; }
+      .na { color: #94a3b8; }
+      .hint { font-size: 12px; color: #94a3b8; }
+      .ticker-cell { position: relative; cursor: pointer; }
+      .tooltip {
+        display: none;
+        width: 460px;
+        max-height: 280px;
+        overflow-y: auto;
+        background-color: #020617;
+        color: #e2e8f0;
+        text-align: left;
+        border-radius: 6px;
+        border: 1px solid #334155;
+        padding: 12px;
+        position: absolute;
+        z-index: 10;
+        top: 120%;
+        left: 0;
+      }
+      .ticker-cell:hover .tooltip { display: block; }
+      a { color: #93c5fd; }
+    </style>
+  </head>
+  <body>
+    <h1>Weekly Coverage Tracker</h1>
+    <p class="hint">As of {{ report.as_of }} (Europe/London).</p>
+    <p class="hint">Performance period starts on prior Friday: {{ report.period_start }}.</p>
+
+    <h2>Sub-sector average performance (since prior Friday close)</h2>
+    <table>
+      <thead>
+        <tr><th>Sub-sector</th><th>Average return</th><th>Stocks with data</th></tr>
+      </thead>
+      <tbody>
+        {% for row in report.sectors %}
+          <tr>
+            <td>{{ row.sub_sector }}</td>
+            <td>
+              {% if row.avg_return_since_friday is not none %}
+                <span class="{{ 'pos' if row.avg_return_since_friday >= 0 else 'neg' }}">{{ "%.2f"|format(row.avg_return_since_friday) }}%</span>
+              {% else %}
+                <span class="na">N/A</span>
+              {% endif %}
+            </td>
+            <td>{{ row.count_with_data }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% for sector, stocks in report.details.items() %}
+      <h3>{{ sector }}</h3>
+      <table>
+        <thead>
+          <tr><th>Company</th><th>Ticker</th><th>Return since prior Friday</th></tr>
+        </thead>
+        <tbody>
+          {% for s in stocks %}
+          <tr>
+            <td>{{ s.company }}</td>
+            <td class="ticker-cell">
+              {% if s.ticker %}
+                <span data-ticker="{{ s.ticker }}">{{ s.ticker }}</span>
+                <div class="tooltip" id="tip-{{ s.ticker|replace('.', '-') }}">Loading news...</div>
+              {% else %}
+                <span class="na">Private / N/A</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if s.return_since_friday is not none %}
+                <span class="{{ 'pos' if s.return_since_friday >= 0 else 'neg' }}">{{ "%.2f"|format(s.return_since_friday) }}%</span>
+              {% else %}
+                <span class="na">N/A</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+
+    <script>
+      const cache = new Map();
+
+      function renderStories(el, stories) {
+        if (!stories || stories.length === 0) {
+          el.innerHTML = '<span class="hint">No recent stories found.</span>';
+          return;
+        }
+
+        const items = stories.map(s =>
+          `<li><a href="${s.link}" target="_blank" rel="noreferrer">${s.title}</a><div class="hint">${s.summary}</div></li>`
+        ).join('');
+        el.innerHTML = `<strong>Top stories</strong><ol>${items}</ol>`;
+      }
+
+      async function loadNewsForTicker(ticker, tooltip) {
+        if (cache.has(ticker)) {
+          renderStories(tooltip, cache.get(ticker));
+          return;
+        }
+        try {
+          const res = await fetch(`/api/news/${encodeURIComponent(ticker)}`);
+          const payload = await res.json();
+          cache.set(ticker, payload.stories || []);
+          renderStories(tooltip, payload.stories || []);
+        } catch (error) {
+          tooltip.innerHTML = '<span class="hint">Unable to load news.</span>';
+        }
+      }
+
+      document.querySelectorAll('[data-ticker]').forEach(node => {
+        const ticker = node.getAttribute('data-ticker');
+        const tipId = `tip-${ticker.replace('.', '-')}`;
+        const tooltip = document.getElementById(tipId);
+        if (!tooltip) return;
+
+        node.addEventListener('mouseenter', () => {
+          if (tooltip.dataset.loaded === '1') return;
+          tooltip.dataset.loaded = '1';
+          loadNewsForTicker(ticker, tooltip);
+        });
+      });
+    </script>
+  </body>
+</html>
